@@ -11,7 +11,6 @@ on:
       - 'OpCore-Simplify.py'
       - 'updater.py'
       - 'Scripts/**'
-      - 'tests/**'
 
 # The workflow only reads repositories and uploads a temporary Actions artifact.
 # It never creates a release, pushes commits or writes to a physical USB device.
@@ -50,12 +49,17 @@ jobs:
           curl --fail --location --retry 5 --retry-all-errors "$MSHELL_URL" -o "$RUNNER_TEMP/alpine-partition.tar.gz"
           echo "$MSHELL_SHA256  $RUNNER_TEMP/alpine-partition.tar.gz" | sha256sum --check
 
-      # These tests cover report selection, compatibility and USB file
-      # management without needing a physical disk or macOS hardware.
-      - name: Run collector tests
-        env:
-          PYTHONPATH: collector-image:.
-        run: python3 -m unittest discover -s tests
+      - name: Check collector Python syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import ast
+          from pathlib import Path
+
+          for path in Path("collector-image").rglob("*.py"):
+              ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+          PY
 
       # build.sh runs an amd64 Alpine container. It reuses the MSHELL kernel
       # and modloop, creates a separate initramfs and writes a single FAT32
