@@ -21,7 +21,10 @@ class ReportValidator:
             "device_id": r"^[0-9A-F]{4}(?:-[0-9A-F]{4})?$",
             "resolution": r"^\d+x\d+$",
             "pci_path": r"^PciRoot\(0x[0-9a-fA-F]+\)(?:/Pci\(0x[0-9a-fA-F]+,0x[0-9a-fA-F]+\))+$",
-            "acpi_path": r"^[\\]?_SB(\.[A-Z0-9_]+)+$",
+            # ACPI names may live under _TZ, _PR, _GPE or directly at the
+            # namespace root as well as under _SB. Preserve the reported path.
+            # Each NameSeg has one to four characters and cannot start with a digit.
+            "acpi_path": r"^\\?[A-Z_][A-Z0-9_]{0,3}(?:\.[A-Z_][A-Z0-9_]{0,3})*\Z",
             "core_count": r"^\d+$",
             "connector_type": r"^(VGA|DVI|HDMI|LVDS|DP|eDP|Internal|Virtual|Uninitialized)$",
             "enabled_disabled": r"^(Enabled|Disabled)$"
