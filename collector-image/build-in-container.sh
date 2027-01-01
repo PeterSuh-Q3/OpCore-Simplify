@@ -14,7 +14,7 @@ unsquashfs -f -d /build/modules /build/asset/modloop-lts 'modules/6.18.35-0-lts'
 apk --root /build/root --initdb --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories add --no-cache alpine-baselayout busybox python3 pciutils usbutils kmod iasl gcompat ca-certificates wpa_supplicant iw iproute2 >/dev/null
 mkdir -p /build/root/lib/modules/6.18.35-0-lts /build/root/opt/hardware-sniffer /build/root/proc /build/root/sys /build/root/dev /build/root/run /build/root/mnt/boot
 mkdir -p /build/root/opt/collector /build/root/opt/opcore
-cp /input/build/network.sh /input/build/udhcpc.sh /input/build/multiboot.py /input/build/recovery.py /input/build/progress.py /build/root/opt/collector/
+cp /input/build/network.sh /input/build/udhcpc.sh /input/build/multiboot.py /input/build/recovery.py /input/build/progress.py /input/build/update-opcore.py /build/root/opt/collector/
 cp -R /input/build/macrecovery /build/root/opt/collector/
 # Copy only the runtime files needed by the collector. The checked-out
 # working trees determine the build; .git and Python caches are excluded.

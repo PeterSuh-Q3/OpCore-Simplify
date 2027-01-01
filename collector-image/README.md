@@ -51,6 +51,19 @@ A compatible GPU and hardware report are necessary; unsupported systems can be r
 
 The multiboot option changes files on the USB and does not change UEFI NVRAM entries. The tool stages and verifies a new recovery before replacing a managed recovery folder. Updating requires space for both copies. Existing unmanaged recovery folders are refused. The download and write stages display elapsed time on one line, updated every ten seconds. Linux may discover different devices or ACPI tables depending on firmware, drivers, BIOS settings and boot mode. Reports and generated EFI include machine-specific information; inspect them before sharing. The image includes a full Alpine LTS module/firmware image; actual device compatibility and RAM requirements must be validated on physical hardware. A VM's report describes the VM, not its host.
 
+## Runtime updates
+
+After networking is available, the collector checks the main branch of
+PeterSuh-Q3/OpCore-Simplify and downloads its commit into the temporary runtime.
+It checks the archive, Python syntax and collector entry points before switching
+to the updated application. If the check or download fails, the bundled copy
+continues to run. The USB image itself is not rewritten, so the check is repeated
+on each boot. Hardware-Sniffer remains pinned at image build time.
+
+EFI generation retrieves the OpenCorePkg release and SHA-256 from Dortania's
+build metadata. Changes on the integrated fork and new OpenCore releases can
+affect compatibility, so validate generated EFI on the target hardware.
+
 ## Hardware reports
 
 `Reports/Report-N/Report.json` retains the full hardware inventory for diagnosis. Linux

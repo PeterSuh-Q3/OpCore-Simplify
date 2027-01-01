@@ -74,6 +74,7 @@ sync
 if [ "$status" -eq 0 ]; then
     echo "Hardware and ACPI saved to Reports/Report-$n."
     if /opt/collector/network.sh; then
+        python3 /opt/collector/update-opcore.py /opt/opcore
         echo 'Starting OpCore-Simplify. Review the suggested settings and select Build OpenCore EFI.'
         cd /opt/opcore || exec sh
         python3 OpCore-Simplify.py --collector-report "$out/Report.json" --collector-acpi "$out/ACPI" --collector-output "$out/Results"

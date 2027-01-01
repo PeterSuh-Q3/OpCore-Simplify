@@ -98,11 +98,12 @@ class gatheringFiles:
                     latest_release = self.github.get_latest_release(kext.github_repo.get("owner"), kext.github_repo.get("repo")) or {}
                     add_product_info(latest_release.get("assets"))
 
+        oc_release = dortania_builds_data["OpenCorePkg"]["versions"][0]
         add_product_info({
             "product_name": "OpenCorePkg",
-            "id": 941538301, 
-            "url": "https://github.com/lzhoang2801/OpenCorePkg/releases/download/1.0.9/OpenCore-1.0.9-RELEASE.zip",
-            "sha256": "941538d301d5b7d969018ed70722feb45370dc657fca0df71527e15513ec1262"
+            "id": oc_release["release"]["id"],
+            "url": oc_release["links"]["release"],
+            "sha256": oc_release["hashes"]["release"]["sha256"]
         })
 
         return latest_products
