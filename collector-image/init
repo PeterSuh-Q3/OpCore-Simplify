@@ -44,8 +44,12 @@ ln -s /run/modloop/modules/firmware /lib/firmware
 find /sys/devices -name modalias -type f -exec sh -c 'for f do read -r m 2>/dev/null < "$f" || continue; [ -z "$m" ] || modprobe -b "$m" 2>/dev/null || :; done' sh {} +
 mdev -s
 # USB and PS/2 keyboards need their input drivers before the interactive UI.
-for module in usbhid hid_generic hid_apple hid_logitech_dj hid_logitech_hidpp i8042 atkbd evdev i2c_hid_acpi; do
-    modprobe "$module" 2>/dev/null || :
+for module in usbhid hid_generic hid_apple hid_logitech_dj hid_logitech_hidpp i8042 atkbd psmouse evdev hid_multitouch i2c_hid_acpi; do
+    if modprobe "$module" 2>>/run/input-modules.log; then
+        echo "$module: loaded" >>/run/input-modules.log
+    else
+        echo "$module: unavailable or failed" >>/run/input-modules.log
+    fi
 done
 sleep 3
 if [ -r /proc/bus/input/devices ]; then
@@ -61,6 +65,8 @@ while [ -e "/mnt/boot/Reports/Report-$n" ]; do n=$((n+1)); done
 out="/mnt/boot/Reports/Report-$n"
 mkdir "$out" || { echo 'ERROR: cannot create report directory'; exec sh; }
 [ ! -f /run/input-devices.txt ] || cp /run/input-devices.txt "$out/input-devices.txt"
+[ ! -f /run/input-modules.log ] || cp /run/input-modules.log "$out/input-modules.log"
+dmesg > "$out/kernel.log" 2>&1 || :
 cd /opt/hardware-sniffer || exec sh
 python3 Hardware-Sniffer-CLI.py --export --output-dir "$out" > "$out/collection.log" 2>&1
 status=$?

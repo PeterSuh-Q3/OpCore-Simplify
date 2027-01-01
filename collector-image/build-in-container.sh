@@ -26,14 +26,14 @@ chmod 755 /build/root/init
 # be mounted. Resolve their dependencies against the MSHELL kernel version.
 # Resolve the early storage, filesystem and bus modules against this exact kernel.
 cp /build/modules/modules/6.18.35-0-lts/modules.* /build/root/lib/modules/6.18.35-0-lts/
-for name in loop squashfs vfat nls_utf8 nls_cp437 nls_iso8859-1 xhci_pci xhci_hcd ehci_pci ehci_hcd usb_storage uas sd_mod ahci nvme virtio_pci virtio_blk usbhid hid_generic hid_apple hid_logitech_dj hid_logitech_hidpp atkbd i8042 evdev i2c_hid_acpi; do
+for name in loop squashfs vfat nls_utf8 nls_cp437 nls_iso8859-1 xhci_pci xhci_hcd ehci_pci ehci_hcd usb_storage uas sd_mod ahci nvme virtio_pci virtio_blk usbhid hid_generic hid_apple hid_logitech_dj hid_logitech_hidpp atkbd i8042 psmouse evdev hid_multitouch i2c_hid_acpi; do
   modprobe -d /build -S 6.18.35-0-lts --show-depends "$name" 2>/dev/null || true
 done > /build/dependencies
 # modprobe -d expects /build/lib/modules; create the corresponding source.
 if [ ! -s /build/dependencies ]; then
   mkdir -p /build/lib
   ln -s /build/modules/modules /build/lib/modules
-  for name in loop squashfs vfat nls_utf8 nls_cp437 nls_iso8859-1 xhci_pci xhci_hcd ehci_pci ehci_hcd usb_storage uas sd_mod ahci nvme virtio_pci virtio_blk usbhid hid_generic hid_apple hid_logitech_dj hid_logitech_hidpp atkbd i8042 evdev i2c_hid_acpi; do
+  for name in loop squashfs vfat nls_utf8 nls_cp437 nls_iso8859-1 xhci_pci xhci_hcd ehci_pci ehci_hcd usb_storage uas sd_mod ahci nvme virtio_pci virtio_blk usbhid hid_generic hid_apple hid_logitech_dj hid_logitech_hidpp atkbd i8042 psmouse evdev hid_multitouch i2c_hid_acpi; do
     modprobe -d /build -S 6.18.35-0-lts --show-depends "$name" 2>/dev/null || true
   done > /build/dependencies
 fi

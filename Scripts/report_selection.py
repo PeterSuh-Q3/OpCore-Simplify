@@ -55,7 +55,8 @@ def select_for_kexts(report):
     if "Input" in selected:
         selected["Input"] = {
             name: device for name, device in selected["Input"].items()
-            if device.get("Device")
+            if device.get("Device") or (device.get("Bus Type") == "ACPI" and
+                device.get("Device Type") in ("PS/2", "I2C"))
         }
     if "USB Controllers" in selected:
         ids = {entry[0] for entry in pci_data.UnsupportedUSBControllerIDs}
