@@ -212,7 +212,7 @@ kexts = [
         requires_kexts=["IO80211FamilyLegacy"],
         download_info={
             "id": 590725096,
-            "url": "https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/main/payloads/Kexts/Wifi/AirPortBrcmNIC-Tahoe-v1.0.0.zip"
+            "url": "https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/main/payloads/Kexts/Wifi/AirPortBrcmNIC-Tahoe-v1.0.1.zip"
         }
     ),
     KextInfo(
@@ -288,7 +288,7 @@ kexts = [
         allow_force_load=False,
         download_info={
             "id": 817294638,
-            "url": "https://github.com/dortania/OpenCore-Legacy-Patcher/raw/main/payloads/Kexts/Wifi/IO80211FamilyLegacy-v1.0.0.zip"
+            "url": "https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/main/payloads/Kexts/Wifi/IO80211FamilyLegacy-v1.0.1.zip"
         }
     ),
     KextInfo(
@@ -296,12 +296,12 @@ kexts = [
         description="Enable legacy Apple Wireless adapters",
         category="Wi-Fi",
         min_darwin_version="23.0.0",
-        requires_kexts=["AMFIPass", "IO80211FamilyLegacy"],
+        requires_kexts=["AMFIPass", "IO80211FamilyLegacy", "LegacyWiFiCompat"],
         conflict_group_id="Skywalk",
         allow_force_load=False,
         download_info={
             "id": 926584761,
-            "url": "https://github.com/dortania/OpenCore-Legacy-Patcher/raw/main/payloads/Kexts/Wifi/IOSkywalkFamily-v1.2.0.zip"
+            "url": "https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/main/payloads/Kexts/Wifi/IOSkywalkFamily-v1.2.1.zip"
         }
     ),
     KextInfo(
@@ -312,6 +312,18 @@ kexts = [
         github_repo={
             "owner": "DexterSLamb",
             "repo": "itlwm"
+        }
+    ),
+    KextInfo(
+        name="LegacyWiFiCompat",
+        description="Provides compatibility for OCLP legacy Wi-Fi drivers",
+        category="Wi-Fi",
+        min_darwin_version="23.0.0",
+        requires_kexts=["Lilu"],
+        allow_force_load=False,
+        download_info={
+            "id": 549801976,
+            "url": "https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/main/payloads/Kexts/Wifi/LegacyWiFiCompat-v1.0.0.zip"
         }
     ),
     KextInfo(
@@ -447,6 +459,37 @@ kexts = [
         github_repo={
             "owner": "lshbluesky",
             "repo": "IntelBluetoothFirmware"
+        }
+    ),
+    KextInfo(
+        name="RealtekBluetoothFirmware",
+        description="Uploads firmware to enable Realtek Bluetooth support",
+        category="Bluetooth",
+        github_repo={
+            "owner": "Nguyen12345tt",
+            "repo": "RealtekBluetoothFirmware"
+        }
+    ),
+    KextInfo(
+        name="RealtekBTPatcher",
+        description="Enables USB idle suspend and fixes Bluetooth LE issues on Realtek controllers",
+        category="Bluetooth",
+        requires_kexts=["Lilu", "RealtekBluetoothFirmware"],
+        github_repo={
+            "owner": "Nguyen12345tt",
+            "repo": "RealtekBluetoothFirmware"
+        }
+    ),
+    KextInfo(
+        name="RealtekBluetoothInjector",
+        description="Enables Realtek Bluetooth on macOS Big Sur and earlier",
+        category="Bluetooth",
+        max_darwin_version="20.99.99",
+        requires_kexts=["RealtekBluetoothFirmware"],
+        allow_force_load=False,
+        github_repo={
+            "owner": "Nguyen12345tt",
+            "repo": "RealtekBluetoothFirmware"
         }
     ),
     KextInfo(
@@ -1017,6 +1060,16 @@ kexts = [
         github_repo={
             "owner": "acidanthera",
             "repo": "HibernationFixup"
+        }
+    ),
+    KextInfo(
+        name="IntelMKLFixup",
+        description="Patches Intel Math Kernel Library for AMD CPUs",
+        category="Extras",
+        requires_kexts=["Lilu"],
+        github_repo={
+            "owner": "Carnations-Botanica",
+            "repo": "IntelMKLFixup"
         }
     ),
     KextInfo(

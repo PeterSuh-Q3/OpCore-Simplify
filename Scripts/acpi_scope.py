@@ -194,72 +194,59 @@ class ACPIScope:
         "DWordData": 4
     }
 
-    def _unwrap_conditional_blocks(self, raw, nodes, repairs, ssdts):
-        if not repairs or not ssdts:
-            return raw, nodes, []
+    def _conditional_scope_dependencies(self, nodes, repairs, paths):
+        devices = {}
+        for node in nodes:
+            if node.kind == "Device" and node.path in paths:
+                devices[node.path] = node if node.path not in devices else None
 
         else_starts = {node.start for node in nodes if node.kind == "Else"}
-        blocks = {}
+        pending = set(repairs)
+        providers = {}
 
-        for node in nodes:
-            if node.kind == "If" and node.parent is None and node.end not in else_starts and not node.has_exec:
-                blocks[node.start] = node
-
-        if not blocks:
-            return raw, nodes, []
-
-        blocks_by_device = {}
-        for node in nodes:
-            if node.kind != "Device" or not self.is_deferred(node):
+        for path, device in devices.items():
+            if device is None:
                 continue
 
-            control_ancestors = [ancestor for ancestor in self.iter_ancestors(
-                node) if ancestor.kind in self.CONTROL_KINDS]
-            if len(control_ancestors) == 1 and control_ancestors[0].start in blocks:
-                blocks_by_device.setdefault(node.path, set()).add(
-                    control_ancestors[0].start)
+            owner = next((ancestor for ancestor in self.iter_ancestors(device)
+                          if ancestor.kind in self.CONTROL_KINDS or ancestor in pending), None)
 
-        block_by_device = {}
-        for path, starts in blocks_by_device.items():
-            if len(starts) == 1:
-                block_by_device[path] = next(iter(starts))
+            if owner in pending:
+                if owner.path in providers and path[:len(owner.path)] == owner.path:
+                    providers[path] = providers[owner.path]
+            elif (owner and owner.kind == "If" and owner.parent is None and
+                  owner.end not in else_starts and not owner.has_exec):
+                providers[path] = (owner, path)
 
-        if not block_by_device:
-            return raw, nodes, []
+        dependencies = {}
+        for path, (block, provider) in providers.items():
+            dependencies.setdefault(block, {})[path] = provider
 
-        repair_paths = {scope.path for scope in repairs}
-        matched_blocks = set()
+        return dependencies
 
-        for path in repair_paths:
-            for device_path, block_start in block_by_device.items():
-                if path[:len(device_path)] == device_path:
-                    matched_blocks.add(block_start)
+    def _unwrap_conditional_blocks(self, raw, nodes, repairs, ssdts):
+        dsdt_paths = {scope.path for scope in repairs}
+        ssdt_scopes = {scope.path: scope for _, _, missing in ssdts for scope in missing}
+        if not dsdt_paths or not ssdt_scopes:
+            return None
 
-        if not matched_blocks:
-            return raw, nodes, []
-
-        targets_by_block = {}
-        for _, _, missing in ssdts:
-            for scope in missing:
-                block_start = block_by_device.get(scope.path)
-                if block_start not in matched_blocks:
-                    continue
-
-                targets_by_block.setdefault(
-                    block_start, {}).setdefault(scope.path, scope)
-
-        unwrapped = []
+        dependencies = self._conditional_scope_dependencies(
+            nodes, repairs, dsdt_paths | ssdt_scopes.keys())
         edits = []
+        affected = []
 
-        for start, scope_map in sorted(targets_by_block.items()):
-            if repair_paths.intersection(scope_map):
+        for block, targets in dependencies.items():
+            if dsdt_paths.isdisjoint(targets) or len(set(targets.values())) < 2:
                 continue
 
-            block = blocks[start]
-            header_end = block.exec_spans[0][1]
-            scopes = list(scope_map.values())
+            scopes = [scope for path, scope in ssdt_scopes.items()
+                      if path in targets]
+            if not scopes or any(scope.path in dsdt_paths for scope in scopes):
+                continue
 
-            unwrapped.append((block, header_end, scopes))
+            affected.append(block)
+            affected.extend(scope for scope in repairs if scope.path in targets)
+            header_end = block.exec_spans[0][1]
             edits.append((
                 block.start,
                 header_end,
@@ -270,55 +257,44 @@ class ACPIScope:
             ))
 
         if not edits:
-            return raw, nodes, []
-
-        updated = bytearray(raw)
-        for start, end, replacement, _, _, _ in edits:
-            updated[start:end] = replacement
-
-        updated[9] = 0
-        updated[9] = (-sum(updated)) & 255
-        updated_raw = bytes(updated)
-
-        try:
-            updated_nodes = self.parse_aml(updated_raw)
-        except UnsupportedScopeError:
-            return raw, nodes, []
-
-        spans = [(block.start, block.end) for block, _, _ in unwrapped]
-        static_counts = {}
-        unwrapped_static = set()
-
-        for node in updated_nodes:
-            if self.is_deferred(node):
-                continue
-
-            in_unwrapped = any(span_start <= node.start <
-                               span_end for span_start, span_end in spans)
-            for path in node.declarations:
-                static_counts[path] = static_counts.get(path, 0) + 1
-                if in_unwrapped:
-                    unwrapped_static.add(path)
-
-        for path in unwrapped_static:
-            if static_counts[path] > 1:
-                return raw, nodes, []
-
-        remaining_repairs = self.find_unavailable_scopes(
-            updated_nodes, defer_missing=True)
-        for scope in remaining_repairs:
-            if any(span_start <= scope.start < span_end for span_start, span_end in spans):
-                return raw, nodes, []
+            return None
 
         try:
             patches = self._split_patches(raw, nodes, edits)
+            updated_raw = self.apply_patches(raw, patches)
+            updated_nodes = self.parse_aml(updated_raw)
+            remaining = self.find_unavailable_scopes(
+                updated_nodes, defer_missing=True)
         except UnsupportedScopeError:
-            return raw, nodes, []
+            return None
 
-        if self.apply_patches(raw, patches) != updated_raw:
-            return raw, nodes, []
+        if any(self._find_enclosing_scope(scope.start, affected) for scope in remaining):
+            return None
 
-        return updated_raw, updated_nodes, patches
+        existing = set()
+        for _, table_nodes, _ in ssdts:
+            for node in table_nodes:
+                if not self.is_deferred(node):
+                    existing.update(node.declarations)
+
+        published = set()
+        for node in updated_nodes:
+            if self.is_deferred(node) or not node.declarations:
+                continue
+
+            if not self._find_enclosing_scope(node.start, affected):
+                existing.update(node.declarations)
+                continue
+
+            for path in node.declarations:
+                if path in published:
+                    return None
+                published.add(path)
+
+        if published.intersection(existing):
+            return None
+
+        return updated_raw, updated_nodes, remaining, patches
 
     def generate_scope_patches(self, acpi_tables):
         if not acpi_tables:
@@ -349,28 +325,31 @@ class ACPIScope:
             return []
 
         try:
-            initial_nodes = self.parse_aml(raw)
-            initial_repairs = self.find_unavailable_scopes(
-                initial_nodes, defer_missing=True)
+            working_raw = raw
+            nodes = self.parse_aml(raw)
+            repairs = self.find_unavailable_scopes(nodes, defer_missing=True)
+            ssdts = self._parse_ssdts(raw, nodes, repairs, ssdt_raws)
 
-            if not initial_repairs:
+            unwrap_patches = []
+            unwrapped = self._unwrap_conditional_blocks(raw, nodes, repairs, ssdts)
+            if unwrapped:
+                working_raw, nodes, repairs, unwrap_patches = unwrapped
+                ssdts = self._parse_ssdts(working_raw, nodes, repairs, ssdt_raws)
+
+            block_patches = self._separate_module_blocks(
+                working_raw, nodes, repairs)
+            if not repairs and not unwrap_patches and not block_patches:
                 return []
-
-            ssdts = self._parse_ssdts(
-                raw, initial_nodes, initial_repairs, ssdt_raws)
-            working_raw, nodes, unwrap_patches = self._unwrap_conditional_blocks(
-                raw, initial_nodes, initial_repairs, ssdts)
-
-            repairs = initial_repairs
-            if unwrap_patches:
-                repairs = self.find_unavailable_scopes(
-                    nodes, defer_missing=True)
-                if repairs:
-                    ssdts = self._parse_ssdts(
-                        working_raw, nodes, repairs, ssdt_raws)
 
             edits = []
             scope_patches = []
+
+            if block_patches:
+                working_raw = self.apply_patches(working_raw, block_patches)
+                if repairs:
+                    nodes = self.parse_aml(working_raw)
+                    repairs = self.find_unavailable_scopes(
+                        nodes, defer_missing=True)
 
             if repairs:
                 tables = [(working_raw, nodes)]
@@ -388,7 +367,7 @@ class ACPIScope:
         expected[9] = 0
         expected[9] = (-sum(expected)) & 255
 
-        patches = unwrap_patches + scope_patches
+        patches = unwrap_patches + block_patches + scope_patches
         if not patches or self.apply_patches(raw, patches) != bytes(expected):
             raise UnsupportedScopeError(
                 "Generated patches did not match the expected DSDT result")
@@ -440,7 +419,7 @@ class ACPIScope:
                 known_paths.add(prefix)
 
     def _parse_ssdts(self, raw, nodes, repairs, ssdt_raws):
-        if not ssdt_raws:
+        if not repairs or not ssdt_raws:
             return []
 
         namespace = {}
@@ -1604,15 +1583,14 @@ class ACPIScope:
 
             return None
 
-        is_exact_prefix = len(
-            prefix_scopes) == 1 and prefix_scopes[0].path == context
-        if is_exact_prefix:
+        if prefix_scopes and prefix_scopes[0].path == context:
             prefix_node = prefix_scopes[0]
             outer_name = raw[prefix_node.start + 1 +
                              prefix_node.width:prefix_node.body]
             outer_widths = [prefix_node.width] + \
                 [width for width in range(1, 5) if width != prefix_node.width]
-            prefix_bytes = raw[prefix_node.body:prefix_node.end]
+            prefix_bytes = b"".join(raw[node.body:node.end]
+                                    for node in prefix_scopes)
         elif prefix_scopes:
             outer_name = self._encode_name_path(context)
             outer_widths = range(1, 5)
@@ -1864,23 +1842,35 @@ class ACPIScope:
 
         raise UnsupportedScopeError("Encoded AML Scope is too large")
 
+    def _get_guarded_scope(self, raw, block, nodes_by_start, allow_padding=False):
+        if not block or block.kind != "If" or block.parent is not None or block.has_exec or len(block.exec_spans) != 1:
+            return None
+
+        predicate_end = block.exec_spans[0][1]
+        start = predicate_end
+        if allow_padding:
+            while start < block.end and raw[start] == 0xA3:
+                start += 1
+
+        scope = nodes_by_start.get(start)
+        if not scope or scope.kind != "Scope" or scope.parent is not block or scope.end != block.end or not scope.path:
+            return None
+
+        target = b"\\" + self._encode_name_path(scope.path)
+        if raw[block.body:predicate_end] != b"\x5b\x12" + target + b"\x00":
+            return None
+
+        return scope
+
     def _pack_adjacent_guards(self, raw, first, parent, nodes_by_start, declarations, aliases):
         neighbors = []
         end = first.end
 
         while raw[end:end + 1] in self.CONTROL_OPCODES:
             block = nodes_by_start.get(end)
-            if (not block or block.kind != "If" or block.parent is not None or block.has_exec or len(block.exec_spans) != 1):
-                return None
-
-            scope = nodes_by_start.get(block.exec_spans[0][1])
-            if (not scope or scope.kind != "Scope" or scope.parent is not block or
-                    scope.end != block.end or scope.path[:-2] != parent[:-1] or
+            scope = self._get_guarded_scope(raw, block, nodes_by_start)
+            if (not scope or scope.path[:-2] != parent[:-1] or
                     scope.path[:-1] in aliases or scope.path in aliases):
-                return None
-
-            target = b"\\" + self._encode_name_path(scope.path)
-            if raw[block.body:scope.start] != b"\x5b\x12" + target + b"\x00":
                 return None
 
             neighbors.append(scope)
@@ -1987,6 +1977,45 @@ class ACPIScope:
 
         return list(reversed(run)) if step < 0 else run
 
+    def _separate_module_blocks(self, raw, nodes, repairs):
+        nodes_by_start = {node.start: node for node in nodes}
+        edits = []
+        devices = set()
+
+        for node in nodes:
+            if self.is_deferred(node):
+                continue
+
+            if node.kind == "Device":
+                if not self._find_enclosing_scope(node.start, repairs):
+                    devices.add(node.path)
+                continue
+
+            if node.kind not in self.MODULE_CONTROL_KINDS or not node.context:
+                continue
+
+            block = nodes_by_start.get(node.end)
+            scope = self._get_guarded_scope(
+                raw, block, nodes_by_start, allow_padding=True)
+            if not scope or len(scope.path) < 2 or scope.name != (False, 0, scope.path):
+                continue
+
+            if self._find_enclosing_scope(node.start, repairs):
+                continue
+
+            if scope.start > block.exec_spans[0][1]:
+                predicate = raw[block.body:scope.start - 1]
+            elif scope.path in devices:
+                predicate = b"\x5b\x12" + self._encode_name_path(scope.path) + b"\x00"
+            else:
+                continue
+
+            length = self._encode_pkg_length(block.end - block.start - 2, block.width)
+            header = b"\xa3\xa0" + length + predicate
+            edits.append((block.start, scope.start, header, "rebase", (), [scope]))
+
+        return self._split_patches(raw, nodes, edits) if edits else []
+
     def _plan_scope_patches(self, raw, tables, repairs):
         nodes = tables[0][1]
         declarations = {path: [] for path in self.PREDEFINED_PATHS}
@@ -2073,10 +2102,12 @@ class ACPIScope:
                         windows.append(
                             (first.start, suffix_run[count - 1].end, [], suffix_run[:count]))
 
+                best_rank = None
                 for window_start, window_end, prefix_scopes, suffix_scopes in windows:
                     if not is_range_free(window_start, window_end):
                         continue
 
+                    candidate = None
                     if not prefix_scopes and not suffix_scopes and len(group) > 1:
                         parent_paths = [scope.path[:-1] for scope in group]
                         deep_context = self._get_common_prefix(parent_paths)
@@ -2088,24 +2119,32 @@ class ACPIScope:
                                                        not any(deep_context[:depth] in aliases for depth in range(1, len(deep_context) + 1)))
 
                         if can_use_conditional_context:
-                            chosen_edit = self._pack_hoisted_scopes(
+                            candidate = self._pack_hoisted_scopes(
                                 raw, window_start, window_end, [], group, [
                                 ], deep_context, declarations, conditional=True
                             )
-                            if chosen_edit is not None:
-                                break
 
-                    context_paths = [node.path for node in prefix_scopes +
-                                     suffix_scopes] + [scope.path[:-1] for scope in group]
-                    static_context = self._find_static_ancestor(
-                        context_paths, window_start, declarations, static_paths, aliases)
+                    if candidate is None:
+                        context_paths = [node.path for node in prefix_scopes +
+                                         suffix_scopes] + [scope.path[:-1] for scope in group]
+                        static_context = self._find_static_ancestor(
+                            context_paths, window_start, declarations, static_paths, aliases)
 
-                    if static_context:
-                        chosen_edit = self._pack_hoisted_scopes(
-                            raw, window_start, window_end, prefix_scopes, group, suffix_scopes, static_context, declarations
-                        )
-                        if chosen_edit is not None:
-                            break
+                        if static_context:
+                            candidate = self._pack_hoisted_scopes(
+                                raw, window_start, window_end, prefix_scopes, group, suffix_scopes, static_context, declarations
+                            )
+
+                    if candidate is None:
+                        continue
+
+                    cand_start, cand_end, cand_repl, cand_kind = candidate[:4]
+                    changed_bytes = sum(
+                        orig != repl for orig, repl in zip(raw[cand_start:cand_end], cand_repl))
+                    rank = (0 if cand_kind == "guard" else 1, changed_bytes, cand_end - cand_start)
+                    if best_rank is None or rank < best_rank:
+                        best_rank = rank
+                        chosen_edit = candidate
 
             if chosen_edit is None and len(group) == 1 and is_range_free(first.start, first.end):
                 chosen_edit = self._compact_isolated_scope(raw, first, nodes)

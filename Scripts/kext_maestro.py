@@ -157,6 +157,9 @@ class KextMaestro:
         if "Intel" in hardware_report.get("CPU").get("Manufacturer"):
             selected_kexts.extend(("SMCProcessor", "SMCSuperIO"))
 
+        if "AMD" in hardware_report.get("CPU").get("Manufacturer"):
+            selected_kexts.append("IntelMKLFixup")
+
         if "Laptop" in hardware_report.get("Motherboard").get("Platform") and not "SURFACE" in hardware_report.get("Motherboard").get("Name"):
             selected_kexts.append("SMCBatteryManager")
             if "DELL" in hardware_report.get("Motherboard").get("Name"):
@@ -201,16 +204,22 @@ class KextMaestro:
             elif usb_id in pci_data.IntelBluetoothIDs:
                 selected_kexts.extend(
                     ("IntelBluetoothFirmware", "IntelBTPatcher", "IntelBluetoothInjector", "BlueToolFixup"))
+            elif usb_id in pci_data.RealtekBluetoothIDs:
+                selected_kexts.extend(
+                    ("RealtekBluetoothFirmware", "RealtekBTPatcher", "RealtekBluetoothInjector", "BlueToolFixup"))
             elif usb_id in pci_data.BluetoothIDs[-1]:
                 selected_kexts.append("BlueToolFixup")
 
         for network_name, network_props in hardware_report.get("Network", {}).items():
             device_id = network_props.get("Device ID")
 
-            if device_id in pci_data.BroadcomWiFiIDs and self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("23.0.0") and needs_oclp:
-                selected_kexts.append("IOSkywalkFamily")
-                if self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("25.0.0"):
-                    selected_kexts.append("AirPortBrcmNIC-Tahoe")
+            if device_id in pci_data.BroadcomWiFiIDs and self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("23.0.0"):
+                if needs_oclp:
+                    selected_kexts.append("IOSkywalkFamily")
+                    if self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("25.0.0"):
+                        selected_kexts.append("AirPortBrcmNIC-Tahoe")
+                else:
+                    selected_kexts.append("SimpleBCM")
 
             if device_id in pci_data.BroadcomWiFiIDs[:15]:
                 selected_kexts.append("AirportBrcmFixup")
@@ -383,7 +392,7 @@ class KextMaestro:
                     selected_kexts.append("XHCI-unsupported")
 
         for biometric_device, biometric_props in hardware_report.get("Biometric", {}).items():
-            device_id = biometric_props.get("Device ID")
+            device_id = biometric_props.get("Device" if biometric_props.get("Bus Type") == "ACPI" else "Device ID")
 
             if device_id in pci_data.FingerprintSensorIDs:
                 print("\n*** Found {} is a biometric device.".format(biometric_device))
@@ -548,6 +557,8 @@ class KextMaestro:
             bundle_libraries["org.ChefKiss.NootedRed"] = "0.8.10"
         elif bundle_info.get("CFBundleExecutable", "None") == "SimpleHDA":
             bundle_libraries["as.vit9696.AppleALC"] = "1.9.9"
+        elif bundle_info.get("CFBundleIdentifier") == "com.apple.iokit.IOSkywalkFamily":
+            bundle_libraries["org.oclp.LegacyWiFiCompat"] = "1.0.0"
 
         return {
             "BundlePath": kext_path.replace("\\", "/").lstrip("/"),
