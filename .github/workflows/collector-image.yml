@@ -3,6 +3,7 @@ name: Build collector USB image
 # Build the optional Linux collector when its sources change in a PR.
 # Maintainers can also run the same build manually from the Actions tab.
 on:
+  workflow_call:
   workflow_dispatch:
   pull_request:
     paths:

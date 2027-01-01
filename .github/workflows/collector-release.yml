@@ -1,0 +1,52 @@
+name: Publish collector USB image
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collector-release-${{ github.event.release.id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: startsWith(github.event.release.tag_name, 'collector-v') && !github.event.release.prerelease
+    uses: ./.github/workflows/collector-image.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: OpCore-EFI-Builder-${{ github.sha }}
+
+      - name: Verify and package release files
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^collector-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          base="OpCore-EFI-Builder-${TAG#collector-}"
+          sha256sum --check SHA256SUMS.txt
+          mv OpCore-EFI-Builder.img.gz "$base.img.gz"
+          gzip -dc "$base.img.gz" > "$base.img"
+          sha256sum "$base.img.gz" "$base.img" > "$base-SHA256SUMS.txt"
+
+      - name: Attach image and checksums without replacing existing assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          base="OpCore-EFI-Builder-${TAG#collector-}"
+          gh release upload "$TAG" "$base.img.gz" "$base-SHA256SUMS.txt"
